@@ -1,63 +1,127 @@
 # 🐳 Docker Training: Fullstack Microservices, Cloud Infrastructure & CI/CD
 
-Учебный проект полного цикла:
-- **Приложения**: React SPA (Vite + Nginx), NestJS 11 REST API, PostgreSQL 16, Redis 7.
-- **Локальная разработка**: Docker Compose с поддержкой Hot Reload (Vite HMR + Nest Watch mode).
-- **Облачная инфраструктура (IaC)**: Terraform для AWS ECS Fargate, ECR, VPC, Subnets, S3 в LocalStack.
-- **CI/CD**: GitHub Actions (локальный запуск через `act`) для автосборки, публикации в ECR и деплоя в ECS по веткам (`dev`, `stage`, `prod`).
+An end-to-end DevOps demonstration project featuring:
+- **Applications**: React 18 SPA (Vite + Nginx), NestJS 11 REST API, PostgreSQL 16 Alpine, and Redis 7 Alpine In-Memory Cache.
+- **Local Development**: Docker Compose with Hot Module Replacement (Vite HMR + NestJS Watch mode via bind mounts).
+- **Cloud Infrastructure (IaC)**: Terraform provisioning AWS ECS Fargate, ECR, VPC, Subnets, and S3 inside [LocalStack](https://localstack.cloud/).
+- **CI/CD Pipeline**: GitHub Actions workflow (executable locally via `act`) automating multi-stage image builds, ECR pushes, and ECS service deployments across `dev`, `stage`, and `prod` environments.
 
 ---
 
-## 📁 Структура проекта
+## 📁 Project Structure
 
 ```text
 docker-training/
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml        # CI/CD пайплайн для GitHub Actions / act
-├── infrastructure/           # Infrastructure as Code (Terraform)
-│   ├── providers.tf          # Провайдер AWS (LocalStack) и S3 Remote Backend
-│   ├── vpc.tf                # VPC и подсети для ECS
-│   ├── main.tf               # S3 бакет, ECR репозитории, ECS кластер, задачи и сервисы
-│   ├── variables.tf          # Переменные проекта
-│   └── outputs.tf            # Выходные значения
+│       └── deploy.yml          # GitHub Actions / act CI/CD deployment pipeline
 │
-├── backend/                  # NestJS REST API
-│   ├── src/                  # Исходный код контроллеров и сервисов
-│   ├── Dockerfile            # Multi-stage сборка (development / production runner)
+├── infrastructure/             # Infrastructure as Code (Terraform)
+│   ├── providers.tf            # AWS Provider (LocalStack) & S3 Remote State Backend
+│   ├── vpc.tf                  # VPC & Subnet definitions for ECS
+│   ├── main.tf                 # S3 bucket, ECR repositories, ECS cluster, tasks & services
+│   ├── variables.tf            # Project variables and defaults
+│   └── outputs.tf              # Exported resource ARNs and URLs
+│
+├── backend/                    # NestJS REST API
+│   ├── src/                    # Controllers, Services, and App Module
+│   │   ├── app.controller.ts   # REST endpoints (/api/items, /api/status, /api/cache/clear)
+│   │   ├── app.service.ts      # PostgreSQL connection pooling & Redis caching logic
+│   │   └── main.ts             # Entry point (CORS enabled, host 0.0.0.0)
+│   ├── Dockerfile              # Multi-stage Dockerfile (development & production runner)
 │   └── package.json
 │
-├── frontend/                 # React SPA
-│   ├── src/                  # Исходный код дашборда
-│   ├── Dockerfile            # Multi-stage сборка (development / Nginx runner)
-│   ├── nginx.conf            # Reverse Proxy для /api/
+├── frontend/                   # React Single Page Application (SPA)
+│   ├── src/                    # Dashboard UI with live telemetry & Redis cache controls
+│   ├── Dockerfile              # Multi-stage Dockerfile (development & Nginx runner)
+│   ├── nginx.conf              # Reverse proxy configuration for /api/ routes
+│   ├── vite.config.js          # Vite config with HMR polling & backend proxy
 │   └── package.json
 │
-├── docker-compose.yml        # Оркестрация для локальной разработки (HMR + Volumes)
-├── docker-compose-proxy.yml  # Nginx Reverse Proxy для маршрутизации по доменам
-├── .secrets                  # Мок-секреты для локального запуска CI/CD (act)
+├── docker-compose.yml          # Orchestration for local development with Hot Reload
+├── docker-compose-proxy.yml    # Nginx reverse proxy for local subdomain routing
+├── .secrets                    # Mock AWS credentials for local act executions
 └── README.md
 ```
 
 ---
 
-## ☁️ Инфраструктура AWS ECS (Terraform)
+## 🌐 Architecture Overview
 
-Инфраструктура полностью описана на Terraform и разворачивается в локальном AWS-окружении ([LocalStack](https://localstack.cloud/)):
+```text
+                                [ Client / Browser ]
+                                          │
+                  ┌───────────────────────┴───────────────────────┐
+                  ▼                                               ▼
+      http://localhost:3000                           http://localhost:3001
+      [ React SPA (Vite / Nginx) ]                   [ NestJS REST API ]
+                  │                                               │
+                  │ /api/* proxy                                  │
+                  └───────────────────────┬───────────────────────┘
+                                          │
+                        ┌─────────────────┴─────────────────┐
+                        ▼                                   ▼
+              [ Redis 7 In-Memory ]              [ PostgreSQL 16 DB ]
+              • Key-Value Cache                  • Persistent Storage
+              • Hits Counter (INCR)              • Named Volume: postgres_data
+              • Cache Invalidation               • Port: localhost:5433
+              • Port: localhost:6380
+```
 
-- **S3 Bucket**: `docker-training-bucket-local` для статических файлов и бэкапов.
-- **Terraform Remote State**: состояние хранится в бакете `terraform-state-bucket-local` с блокировками через DynamoDB `terraform-state-locks-local`.
+---
+
+## 💻 Local Development (Docker Compose with Hot Reload)
+
+Docker Compose is pre-configured with **volume mounts and file polling** for instant code updates without rebuilding containers.
+
+### 1. Start the cluster:
+```bash
+docker compose up -d
+```
+
+### 2. Available local endpoints:
+| Service | Host Port | Internal Port | URL / Access |
+|---|---|---|---|
+| **Frontend (Vite HMR)** | `3000` | `3000` | [http://localhost:3000](http://localhost:3000) |
+| **Backend API (Nest Watch)** | `3001` | `3001` | [http://localhost:3001](http://localhost:3001) |
+| **PostgreSQL 16** | `5433` | `5432` | `localhost:5433` (user: `postgres`, db: `docker_training`) |
+| **Redis 7** | `6380` | `6379` | `localhost:6380` (`redis-cli -p 6380`) |
+
+### 3. Hot Reload in action:
+- Modify [frontend/src/App.jsx](frontend/src/App.jsx) &rarr; Vite immediately hot-updates the browser via WebSocket.
+- Modify [backend/src/app.service.ts](backend/src/app.service.ts) &rarr; NestJS automatically recompiles in watch mode.
+
+### 4. Interactive CLI access:
+```bash
+# Connect to Redis CLI inside the container
+docker compose exec redis redis-cli
+
+# Connect to PostgreSQL CLI inside the container
+docker compose exec postgres psql -U postgres -d docker_training
+
+# View live container logs
+docker compose logs -f
+```
+
+---
+
+## ☁️ Cloud Infrastructure (Terraform & AWS ECS)
+
+The infrastructure is written in **Terraform** and targets **LocalStack** (AWS emulator on port `4566`):
+
+- **Remote State**: S3 bucket (`terraform-state-bucket-local`) with state locking via DynamoDB (`terraform-state-locks-local`).
+- **Networking**: VPC `docker-training-vpc` (`10.0.0.0/16`) with two subnets in `us-east-1a` and `us-east-1b`.
+- **S3 Bucket**: `docker-training-bucket-local` with public read access policy.
 - **ECR Repositories**:
   - `docker-training-frontend`
   - `docker-training-backend`
-- **VPC & Subnets**: изолированная сеть `10.0.0.0/16` с подсетями в зонах `us-east-1a` и `us-east-1b`.
-- **ECS Cluster**: `docker-training-cluster`.
-- **Multi-Environment Tasks & Services**:
-  - `dev` (ветка `dev` &rarr; `http://dev.localhost`)
-  - `stage` (ветка `stage` &rarr; `http://stage.localhost`)
-  - `prod` (ветка `main` &rarr; `http://localhost`)
+- **ECS Cluster**: `docker-training-cluster` (AWS Fargate launch type).
+- **Multi-Environment Deployments**:
+  - `dev` environment &rarr; Task definitions & services with `VIRTUAL_HOST=dev.localhost`
+  - `stage` environment &rarr; Task definitions & services with `VIRTUAL_HOST=stage.localhost`
+  - `prod` environment &rarr; Task definitions & services with `VIRTUAL_HOST=localhost,prod.localhost`
 
-### Развертывание инфраструктуры:
+### Provision infrastructure:
 ```bash
 cd infrastructure
 terraform init
@@ -66,31 +130,56 @@ terraform apply -auto-approve
 
 ---
 
-## 🚀 CI/CD Пайплайн (.github/workflows/deploy.yml)
+## 🚀 CI/CD Pipeline (.github/workflows/deploy.yml)
 
-Пайплайн собирает образы `frontend` и `backend`, отправляет их в ECR и обновляет ECS сервисы с флагом `--force-new-deployment`.
+The GitHub Actions pipeline builds production Docker images (`--target runner`), pushes them to LocalStack ECR, and triggers zero-downtime rolling ECS service deployments.
 
-### Локальный запуск CI/CD через `act`:
+### Branch mapping:
+| Git Branch | Target Environment | Image Tag | ECS Service |
+|---|---|---|---|
+| `dev` | Development | `dev` | `*-service-dev` |
+| `stage` | Staging | `stage` | `*-service-stage` |
+| `main` | Production | `prod` | `*-service-prod` |
+
+### Run CI/CD locally with `act`:
 ```bash
-# Деплой окружения dev (эмуляция пуша в ветку dev):
+# Deploy Development environment:
 act push -s AWS_ACCESS_KEY_ID=mock_access_key -s AWS_SECRET_ACCESS_KEY=mock_secret_key -b dev
 
-# Деплой окружения stage:
+# Deploy Staging environment:
 act push -s AWS_ACCESS_KEY_ID=mock_access_key -s AWS_SECRET_ACCESS_KEY=mock_secret_key -b stage
 
-# Деплой окружения prod:
+# Deploy Production environment:
 act push -s AWS_ACCESS_KEY_ID=mock_access_key -s AWS_SECRET_ACCESS_KEY=mock_secret_key -b main
 ```
 
 ---
 
-## 💻 Локальная разработка (Docker Compose с Hot Reload)
+## 🚦 Local Subdomain Routing (nginx-proxy)
 
-Для быстрой разработки без развертывания в ECS:
+When deploying to ECS Fargate locally, containers register their `VIRTUAL_HOST` environment variable with `nginxproxy/nginx-proxy`:
+
+- **Development**: `http://dev.localhost`
+- **Staging**: `http://stage.localhost`
+- **Production**: `http://localhost`
+
+To start the reverse proxy if it is not already running on port 80:
 ```bash
-docker compose up -d
+docker compose -f docker-compose-proxy.yml up -d
 ```
-- **Frontend (Vite HMR)**: [http://localhost:3000](http://localhost:3000)
-- **Backend API (Nest Watch)**: [http://localhost:3001](http://localhost:3001)
-- **PostgreSQL**: `localhost:5433` (db: `docker_training`)
-- **Redis**: `localhost:6380`
+
+---
+
+## 🧹 Cleanup
+
+```bash
+# Stop local development containers
+docker compose down
+
+# Stop local development containers and delete volumes (full DB reset)
+docker compose down -v
+
+# Destroy cloud infrastructure in LocalStack
+cd infrastructure
+terraform destroy -auto-approve
+```
