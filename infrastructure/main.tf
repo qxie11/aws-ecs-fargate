@@ -160,6 +160,34 @@ resource "aws_ecs_task_definition" "backend_task" {
         {
           name  = "VIRTUAL_HOST"
           value = each.key == "prod" ? "api.localhost,api.prod.localhost" : "api.${each.key}.localhost"
+        },
+        {
+          name  = "DB_HOST"
+          value = "172.17.0.1"
+        },
+        {
+          name  = "DB_PORT"
+          value = "5433"
+        },
+        {
+          name  = "DB_USER"
+          value = "postgres"
+        },
+        {
+          name  = "DB_PASSWORD"
+          value = "postgres_password"
+        },
+        {
+          name  = "DB_NAME"
+          value = "docker_training"
+        },
+        {
+          name  = "REDIS_HOST"
+          value = "172.17.0.1"
+        },
+        {
+          name  = "REDIS_PORT"
+          value = "6380"
         }
       ]
     }
