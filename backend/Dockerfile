@@ -1,4 +1,18 @@
-# Stage 1: Build NestJS application
+# Stage 1: Development with Nest watch mode
+FROM node:20-alpine AS development
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm install
+
+COPY . .
+
+EXPOSE 3001
+
+CMD ["npm", "run", "start:dev"]
+
+# Stage 2: Production builder
 FROM node:20-alpine AS builder
 
 WORKDIR /app
@@ -9,7 +23,7 @@ RUN npm install
 COPY . .
 RUN npm run build
 
-# Stage 2: Production runner
+# Stage 3: Production runner
 FROM node:20-alpine AS runner
 
 WORKDIR /app

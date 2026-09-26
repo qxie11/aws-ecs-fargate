@@ -1,4 +1,18 @@
-# Stage 1: Build React application with Vite
+# Stage 1: Development with Vite HMR
+FROM node:20-alpine AS development
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm install
+
+COPY . .
+
+EXPOSE 3000
+
+CMD ["npm", "run", "dev"]
+
+# Stage 2: Production builder
 FROM node:20-alpine AS builder
 
 WORKDIR /app
@@ -9,7 +23,7 @@ RUN npm install
 COPY . .
 RUN npm run build
 
-# Stage 2: Serve static files with Nginx
+# Stage 3: Production runner (Nginx)
 FROM nginx:alpine AS runner
 
 COPY --from=builder /app/dist /usr/share/nginx/html

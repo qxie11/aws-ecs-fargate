@@ -155,7 +155,7 @@ function App() {
                 <div className="service-avatar">⚛️</div>
                 <div className="service-meta">
                   <h3>Frontend</h3>
-                  <span className="tech-badge">React 18 &bull; Nginx</span>
+                  <span className="tech-badge">React 18 &bull; Vite (HMR)</span>
                 </div>
                 <div className="status-tag status-green">Online</div>
               </div>
@@ -166,7 +166,7 @@ function App() {
                 </div>
                 <div className="spec-row">
                   <span className="spec-name">Port</span>
-                  <code className="spec-code">3000 &rarr; 80</code>
+                  <code className="spec-code">localhost:3000 (HMR)</code>
                 </div>
                 <div className="spec-row">
                   <span className="spec-name">Proxy</span>
