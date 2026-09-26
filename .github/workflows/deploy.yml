@@ -1,0 +1,94 @@
+name: Build, Push and Deploy Docker Training Apps to Local ECS
+
+on:
+  push:
+    branches:
+      - dev
+      - stage
+      - main
+    paths:
+      - 'frontend/**'
+      - 'backend/**'
+  workflow_dispatch:
+
+env:
+  AWS_REGION: us-east-1
+  LOCALSTACK_ENDPOINT: http://host.docker.internal:4566
+  ECR_REGISTRY: localhost:4566
+  ECS_CLUSTER: docker-training-cluster
+  FRONTEND_REPO: docker-training-frontend
+  BACKEND_REPO: docker-training-backend
+
+jobs:
+  build-and-deploy:
+    name: Build Images, Push to ECR & Deploy to ECS
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@v3
+
+    - name: Set Environment variables based on branch
+      run: |
+        if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+          echo "ENV_NAME=prod" >> $GITHUB_ENV
+          echo "IMAGE_TAG=prod" >> $GITHUB_ENV
+        elif [[ "${{ github.ref }}" == "refs/heads/stage" ]]; then
+          echo "ENV_NAME=stage" >> $GITHUB_ENV
+          echo "IMAGE_TAG=stage" >> $GITHUB_ENV
+        else
+          echo "ENV_NAME=dev" >> $GITHUB_ENV
+          echo "IMAGE_TAG=dev" >> $GITHUB_ENV
+        fi
+
+    - name: Install AWS CLI (for local act)
+      run: |
+        if ! command -v aws &> /dev/null; then
+          sudo apt-get update && sudo apt-get install -y curl unzip
+          curl "https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip" -o "awscliv2.zip"
+          unzip -q awscliv2.zip
+          sudo ./aws/install
+        fi
+
+    - name: Login to Local Amazon ECR
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      run: |
+        aws ecr get-login-password --region ${{ env.AWS_REGION }} --endpoint-url ${{ env.LOCALSTACK_ENDPOINT }} | docker login --username AWS --password-stdin ${{ env.ECR_REGISTRY }}
+
+    - name: Build, tag, and push Frontend image
+      run: |
+        docker build --target runner -t ${{ env.ECR_REGISTRY }}/${{ env.FRONTEND_REPO }}:${{ env.IMAGE_TAG }} ./frontend
+        docker push ${{ env.ECR_REGISTRY }}/${{ env.FRONTEND_REPO }}:${{ env.IMAGE_TAG }}
+
+    - name: Build, tag, and push Backend image
+      run: |
+        docker build --target runner -t ${{ env.ECR_REGISTRY }}/${{ env.BACKEND_REPO }}:${{ env.IMAGE_TAG }} ./backend
+        docker push ${{ env.ECR_REGISTRY }}/${{ env.BACKEND_REPO }}:${{ env.IMAGE_TAG }}
+
+    - name: Deploy Frontend to ECS (Force New Deployment)
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        AWS_PAGER: ""
+      run: |
+        aws ecs update-service \
+          --cluster ${{ env.ECS_CLUSTER }} \
+          --service frontend-service-${{ env.ENV_NAME }} \
+          --force-new-deployment \
+          --region ${{ env.AWS_REGION }} \
+          --endpoint-url ${{ env.LOCALSTACK_ENDPOINT }}
+
+    - name: Deploy Backend to ECS (Force New Deployment)
+      env:
+        AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+        AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        AWS_PAGER: ""
+      run: |
+        aws ecs update-service \
+          --cluster ${{ env.ECS_CLUSTER }} \
+          --service backend-service-${{ env.ENV_NAME }} \
+          --force-new-deployment \
+          --region ${{ env.AWS_REGION }} \
+          --endpoint-url ${{ env.LOCALSTACK_ENDPOINT }}

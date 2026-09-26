@@ -1,8 +1,10 @@
-# 🐳 Docker Training: React + NestJS + PostgreSQL + Redis + Docker Compose
+# 🐳 Docker Training: Fullstack Microservices, Cloud Infrastructure & CI/CD
 
-Учебный проект со стеком **React (Frontend)**, **NestJS (Backend)**, базой данных **PostgreSQL 16** и in-memory кэшем **Redis 7**, контейнеризированными через Docker и объединенными в общую сеть через **Docker Compose** с персистентными томами.
-
-Репозиторий управляется через **Git**.
+Учебный проект полного цикла:
+- **Приложения**: React SPA (Vite + Nginx), NestJS 11 REST API, PostgreSQL 16, Redis 7.
+- **Локальная разработка**: Docker Compose с поддержкой Hot Reload (Vite HMR + Nest Watch mode).
+- **Облачная инфраструктура (IaC)**: Terraform для AWS ECS Fargate, ECR, VPC, Subnets, S3 в LocalStack.
+- **CI/CD**: GitHub Actions (локальный запуск через `act`) для автосборки, публикации в ECR и деплоя в ECS по веткам (`dev`, `stage`, `prod`).
 
 ---
 
@@ -10,148 +12,85 @@
 
 ```text
 docker-training/
-├── .git/                     # Git репозиторий (ветка main)
-├── .gitignore                # Исключения (node_modules, dist, .env, .DS_Store)
+├── .github/
+│   └── workflows/
+│       └── deploy.yml        # CI/CD пайплайн для GitHub Actions / act
+├── infrastructure/           # Infrastructure as Code (Terraform)
+│   ├── providers.tf          # Провайдер AWS (LocalStack) и S3 Remote Backend
+│   ├── vpc.tf                # VPC и подсети для ECS
+│   ├── main.tf               # S3 бакет, ECR репозитории, ECS кластер, задачи и сервисы
+│   ├── variables.tf          # Переменные проекта
+│   └── outputs.tf            # Выходные значения
 │
 ├── backend/                  # NestJS REST API
-│   ├── src/
-│   │   ├── app.controller.ts # Контроллер (эндпоинты /api/*, query ?skipCache=true)
-│   │   ├── app.service.ts    # Подключение к PostgreSQL и Redis (кэширование, TTL, счетчик)
-│   │   ├── app.module.ts     # Корневой модуль NestJS
-│   │   └── main.ts           # Точка входа (CORS, 0.0.0.0, порт 3001)
-│   ├── Dockerfile            # Multi-stage сборка NestJS (Node 20 Alpine)
-│   ├── .dockerignore
+│   ├── src/                  # Исходный код контроллеров и сервисов
+│   ├── Dockerfile            # Multi-stage сборка (development / production runner)
 │   └── package.json
 │
-├── frontend/                 # React SPA (Vite)
-│   ├── src/
-│   │   ├── App.jsx           # Дашборд: 4 сервиса, индикатор Cache HIT / MISS, работа с DB и Redis
-│   │   ├── App.css           # Стили дашборда и компонентов кэша
-│   │   ├── index.css
-│   │   └── main.jsx
-│   ├── nginx.conf            # Reverse Proxy для /api/ и раздача статики
-│   ├── Dockerfile            # Multi-stage сборка (Node 20 Alpine -> Nginx Alpine)
-│   ├── .dockerignore
+├── frontend/                 # React SPA
+│   ├── src/                  # Исходный код дашборда
+│   ├── Dockerfile            # Multi-stage сборка (development / Nginx runner)
+│   ├── nginx.conf            # Reverse Proxy для /api/
 │   └── package.json
 │
-├── docker-compose.yml        # Оркестрация: frontend, backend, postgres, redis, volumes, network
+├── docker-compose.yml        # Оркестрация для локальной разработки (HMR + Volumes)
+├── docker-compose-proxy.yml  # Nginx Reverse Proxy для маршрутизации по доменам
+├── .secrets                  # Мок-секреты для локального запуска CI/CD (act)
 └── README.md
 ```
 
 ---
 
-## 🌐 Архитектура и сервисы
+## ☁️ Инфраструктура AWS ECS (Terraform)
 
-```
-[ Браузер ]
-    │
-    ├─► http://localhost:3000 ────────┐
-    │   (React SPA через Nginx)      ▼
-    │                     ┌───────────────────────────┐
-    │                     │ docker_training_frontend   │
-    │                     │ (Nginx :80)               │
-    │                     └─────────────┬─────────────┘
-    │                                   │ proxy_pass /api/*
-    │                                   │ (сеть docker: app-network)
-    │                                   ▼
-    ├─► http://localhost:3001 ────────►┌───────────────────────────┐
-    │   (Прямой доступ к API)          │ docker_training_backend   │
-    │                                  │ (NestJS :3001)            │
-    │                                  └──────┬─────────────┬──────┘
-    │                                         │             │
-    │                        SELECT/INSERT    │             │ redis.get / set / incr
-    │                   (postgres:5432)       │             │ (redis:6379)
-    │                                         ▼             ▼
-    ├─► localhost:5433 ────────────────►┌──────────┐  ┌──────────────┐
-    │   (Внешний порт PostgreSQL)       │ postgres │  │    redis     │
-    │                                   │   :5432  │  │    :6379     │
-    │                                   └────┬─────┘  └──────┬───────┘
-    │                                        ▼               ▼
-    └─► localhost:6380 ──────────────────────┴───────────────┴─► [Тома postgres_data / redis_data]
-        (Внешний порт Redis)
-```
+Инфраструктура полностью описана на Terraform и разворачивается в локальном AWS-окружении ([LocalStack](https://localstack.cloud/)):
 
-1. **Frontend (React + Nginx)**:
-   - Раздаётся через Nginx на порту `3000`.
-   - Запросы `/api/*` автоматически проксируются на бэкенд.
-   - Визуальный индикатор **⚡ CACHE HIT** (данные отданы из Redis за ~1 мс) и **🐘 CACHE MISS** (данные запрошены из Postgres и сохранены в Redis на 60 сек).
+- **S3 Bucket**: `docker-training-bucket-local` для статических файлов и бэкапов.
+- **Terraform Remote State**: состояние хранится в бакете `terraform-state-bucket-local` с блокировками через DynamoDB `terraform-state-locks-local`.
+- **ECR Repositories**:
+  - `docker-training-frontend`
+  - `docker-training-backend`
+- **VPC & Subnets**: изолированная сеть `10.0.0.0/16` с подсетями в зонах `us-east-1a` и `us-east-1b`.
+- **ECS Cluster**: `docker-training-cluster`.
+- **Multi-Environment Tasks & Services**:
+  - `dev` (ветка `dev` &rarr; `http://dev.localhost`)
+  - `stage` (ветка `stage` &rarr; `http://stage.localhost`)
+  - `prod` (ветка `main` &rarr; `http://localhost`)
 
-2. **Backend (NestJS)**:
-   - Подключается к `postgres:5432` и `redis:6379`.
-   - При запросе списка заметок проверяет кэш `cache:notes` в Redis.
-   - При добавлении новой заметки сохраняет её в PostgreSQL и сбрасывает кэш в Redis (`cache invalidation`).
-   - Ведёт глобальный счетчик обращений `metrics:hits` в Redis через `INCR`.
-
-3. **Database (PostgreSQL 16)**:
-   - Образ `postgres:16-alpine`.
-   - Порт на хосте: `5433` (внутри сети Docker: `5432`).
-   - Персистентный том: `postgres_data`.
-
-4. **Cache (Redis 7)**:
-   - Образ `redis:7-alpine` с флагом `--appendonly yes`.
-   - Порт на хосте: `6380` (внутри сети Docker: `6379`).
-   - Персистентный том: `redis_data`.
-
----
-
-## 🔑 Реквизиты и порты доступа
-
-| Сервис | Порт хоста | Внутренний порт | Реквизиты / Команда |
-|---|---|---|---|
-| **Frontend** | `3000` | `80` | [http://localhost:3000](http://localhost:3000) |
-| **Backend API** | `3001` | `3001` | [http://localhost:3001](http://localhost:3001) |
-| **PostgreSQL** | `5433` | `5432` | user: `postgres`, pass: `postgres_password`, db: `docker_training` |
-| **Redis** | `6380` | `6379` | `redis-cli -p 6380` (хост) |
-
----
-
-## 🚀 Запуск и управление
-
-### 1. Запуск через Docker Compose
+### Развертывание инфраструктуры:
 ```bash
-docker compose up -d --build
-```
-
-### 2. Проверка статуса контейнеров
-```bash
-docker compose ps
-```
-
-### 3. Интерактивная консоль Redis (CLI)
-```bash
-# Вход в redis-cli внутри контейнера
-docker compose exec redis redis-cli
-
-# Примеры команд внутри redis-cli:
-# PING
-# KEYS *
-# GET metrics:hits
-# GET cache:notes
-# TTL cache:notes
-```
-
-### 4. Интерактивная консоль PostgreSQL (psql)
-```bash
-docker compose exec postgres psql -U postgres -d docker_training
-```
-
-### 5. Остановка
-```bash
-docker compose down
-
-# Для остановки с полным сбросом данных из томов:
-docker compose down -v
+cd infrastructure
+terraform init
+terraform apply -auto-approve
 ```
 
 ---
 
-## 🌿 Git
+## 🚀 CI/CD Пайплайн (.github/workflows/deploy.yml)
 
-Репозиторий инициализирован на ветке `main`.
+Пайплайн собирает образы `frontend` и `backend`, отправляет их в ECR и обновляет ECS сервисы с флагом `--force-new-deployment`.
+
+### Локальный запуск CI/CD через `act`:
 ```bash
-# Просмотр истории коммитов
-git log --oneline
+# Деплой окружения dev (эмуляция пуша в ветку dev):
+act push -s AWS_ACCESS_KEY_ID=mock_access_key -s AWS_SECRET_ACCESS_KEY=mock_secret_key -b dev
 
-# Просмотр статуса файлов
-git status
+# Деплой окружения stage:
+act push -s AWS_ACCESS_KEY_ID=mock_access_key -s AWS_SECRET_ACCESS_KEY=mock_secret_key -b stage
+
+# Деплой окружения prod:
+act push -s AWS_ACCESS_KEY_ID=mock_access_key -s AWS_SECRET_ACCESS_KEY=mock_secret_key -b main
 ```
+
+---
+
+## 💻 Локальная разработка (Docker Compose с Hot Reload)
+
+Для быстрой разработки без развертывания в ECS:
+```bash
+docker compose up -d
+```
+- **Frontend (Vite HMR)**: [http://localhost:3000](http://localhost:3000)
+- **Backend API (Nest Watch)**: [http://localhost:3001](http://localhost:3001)
+- **PostgreSQL**: `localhost:5433` (db: `docker_training`)
+- **Redis**: `localhost:6380`
