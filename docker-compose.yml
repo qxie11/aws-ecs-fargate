@@ -4,15 +4,15 @@ services:
     container_name: docker_training_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres_password
-      POSTGRES_DB: docker_training
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_password}
+      POSTGRES_DB: ${POSTGRES_DB:-docker_training}
     ports:
-      - "5433:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d docker_training"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-docker_training}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -25,7 +25,7 @@ services:
     restart: unless-stopped
     command: redis-server --appendonly yes
     ports:
-      - "6380:6379"
+      - "${REDIS_PORT:-6380}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -44,16 +44,18 @@ services:
     container_name: docker_training_backend
     restart: unless-stopped
     environment:
-      - PORT=3001
+      - PORT=${BACKEND_PORT:-3001}
       - DB_HOST=postgres
       - DB_PORT=5432
-      - DB_USER=postgres
-      - DB_PASSWORD=postgres_password
-      - DB_NAME=docker_training
+      - DB_USER=${POSTGRES_USER:-postgres}
+      - DB_PASSWORD=${POSTGRES_PASSWORD:-postgres_password}
+      - DB_NAME=${POSTGRES_DB:-docker_training}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - VIRTUAL_HOST=${BACKEND_VIRTUAL_HOST:-api.docker.localhost}
+      - VIRTUAL_PORT=${BACKEND_PORT:-3001}
     ports:
-      - "3001:3001"
+      - "${BACKEND_PORT:-3001}:3001"
     volumes:
       - ./backend:/app
       - /app/node_modules
@@ -64,6 +66,7 @@ services:
         condition: service_healthy
     networks:
       - app-network
+      - proxy-network
 
   frontend:
     build:
@@ -72,8 +75,11 @@ services:
       target: development
     container_name: docker_training_frontend
     restart: unless-stopped
+    environment:
+      - VIRTUAL_HOST=${FRONTEND_VIRTUAL_HOST:-app.docker.localhost}
+      - VIRTUAL_PORT=${FRONTEND_PORT:-3000}
     ports:
-      - "3000:3000"
+      - "${FRONTEND_PORT:-3000}:3000"
     volumes:
       - ./frontend:/app
       - /app/node_modules
@@ -81,6 +87,7 @@ services:
       - backend
     networks:
       - app-network
+      - proxy-network
 
 volumes:
   postgres_data:
@@ -91,3 +98,5 @@ volumes:
 networks:
   app-network:
     driver: bridge
+  proxy-network:
+    name: proxy-network

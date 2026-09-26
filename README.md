@@ -17,6 +17,11 @@ docker-training/
 │       └── deploy.yml          # GitHub Actions / act CI/CD deployment pipeline
 │
 ├── infrastructure/             # Infrastructure as Code (Terraform)
+│   ├── environments/           # Per-environment variable configurations
+│   │   ├── dev.tfvars          # Development environment values
+│   │   ├── stage.tfvars        # Staging environment values
+│   │   └── prod.tfvars         # Production environment values
+│   ├── terraform.tfvars.example# Template for Terraform variables
 │   ├── providers.tf            # AWS Provider (LocalStack) & S3 Remote State Backend
 │   ├── vpc.tf                  # VPC & Subnet definitions for ECS
 │   ├── main.tf                 # S3 bucket, ECR repositories, ECS cluster, tasks & services
@@ -28,18 +33,21 @@ docker-training/
 │   │   ├── app.controller.ts   # REST endpoints (/api/items, /api/status, /api/cache/clear)
 │   │   ├── app.service.ts      # PostgreSQL connection pooling & Redis caching logic
 │   │   └── main.ts             # Entry point (CORS enabled, host 0.0.0.0)
+│   ├── .env.example            # Environment variables template for standalone NestJS
 │   ├── Dockerfile              # Multi-stage Dockerfile (development & production runner)
 │   └── package.json
 │
 ├── frontend/                   # React Single Page Application (SPA)
 │   ├── src/                    # Dashboard UI with live telemetry & Redis cache controls
+│   ├── .env.example            # Environment variables template for Vite
 │   ├── Dockerfile              # Multi-stage Dockerfile (development & Nginx runner)
 │   ├── nginx.conf              # Reverse proxy configuration for /api/ routes
 │   ├── vite.config.js          # Vite config with HMR polling & backend proxy
 │   └── package.json
 │
+├── .env.example                # Central environment variables template for Docker Compose
 ├── docker-compose.yml          # Orchestration for local development with Hot Reload
-├── docker-compose-proxy.yml    # Nginx reverse proxy for local subdomain routing
+├── docker-compose-proxy.yml    # Nginx reverse proxy with shared proxy-network
 ├── .secrets                    # Mock AWS credentials for local act executions
 └── README.md
 ```
@@ -74,12 +82,17 @@ docker-training/
 
 Docker Compose is pre-configured with **volume mounts and file polling** for instant code updates without rebuilding containers.
 
-### 1. Start the cluster:
+### 1. Configure environment (optional):
+```bash
+cp .env.example .env
+```
+
+### 2. Start the cluster:
 ```bash
 docker compose up -d
 ```
 
-### 2. Available local endpoints:
+### 3. Available local endpoints:
 | Service | Host Port | Internal Port | URL / Access |
 |---|---|---|---|
 | **Frontend (Vite HMR)** | `3000` | `3000` | [http://localhost:3000](http://localhost:3000) |
@@ -87,11 +100,11 @@ docker compose up -d
 | **PostgreSQL 16** | `5433` | `5432` | `localhost:5433` (user: `postgres`, db: `docker_training`) |
 | **Redis 7** | `6380` | `6379` | `localhost:6380` (`redis-cli -p 6380`) |
 
-### 3. Hot Reload in action:
+### 4. Hot Reload in action:
 - Modify [frontend/src/App.jsx](frontend/src/App.jsx) &rarr; Vite immediately hot-updates the browser via WebSocket.
 - Modify [backend/src/app.service.ts](backend/src/app.service.ts) &rarr; NestJS automatically recompiles in watch mode.
 
-### 4. Interactive CLI access:
+### 5. Interactive CLI access:
 ```bash
 # Connect to Redis CLI inside the container
 docker compose exec redis redis-cli
@@ -125,7 +138,14 @@ The infrastructure is written in **Terraform** and targets **LocalStack** (AWS e
 ```bash
 cd infrastructure
 terraform init
+
+# Apply with default parameters (local):
 terraform apply -auto-approve
+
+# Or apply specific environment configurations:
+terraform apply -var-file=environments/dev.tfvars -auto-approve
+terraform apply -var-file=environments/stage.tfvars -auto-approve
+terraform apply -var-file=environments/prod.tfvars -auto-approve
 ```
 
 ---
@@ -157,13 +177,18 @@ act push -s AWS_ACCESS_KEY_ID=mock_access_key -s AWS_SECRET_ACCESS_KEY=mock_secr
 
 ## 🚦 Local Subdomain Routing (nginx-proxy)
 
-When deploying to ECS Fargate locally, containers register their `VIRTUAL_HOST` environment variable with `nginxproxy/nginx-proxy`:
+The project includes automated reverse proxy routing via `nginxproxy/nginx-proxy` attached to a shared bridge network (`proxy-network`). Containers automatically register their virtual host:
 
+### Local Development Domains:
+- **Frontend SPA**: `http://app.docker.localhost`
+- **Backend API**: `http://api.docker.localhost`
+
+### ECS Fargate Deployments (LocalStack):
 - **Development**: `http://dev.localhost`
 - **Staging**: `http://stage.localhost`
 - **Production**: `http://localhost`
 
-To start the reverse proxy if it is not already running on port 80:
+To start the reverse proxy:
 ```bash
 docker compose -f docker-compose-proxy.yml up -d
 ```
