@@ -62,7 +62,7 @@ docker-training/
                   ┌───────────────────────┴───────────────────────┐
                   ▼                                               ▼
       http://localhost:3000                           http://localhost:3001
-      [ React SPA (Vite / Nginx) ]                   [ NestJS REST API ]
+      [ React SPA (Vite / Nginx) ]                   [ NestJS REST API ] ──▶ [/metrics]
                   │                                               │
                   │ /api/* proxy                                  │
                   └───────────────────────┬───────────────────────┘
@@ -72,15 +72,30 @@ docker-training/
               [ Redis 7 In-Memory ]              [ PostgreSQL 16 DB ]
               • Key-Value Cache                  • Persistent Storage
               • Hits Counter (INCR)              • Named Volume: postgres_data
-              • Cache Invalidation               • Port: localhost:5433
-              • Port: localhost:6380
+              • Port: localhost:6380             • Port: localhost:5433
+                        │                                   │
+                        ▼                                   ▼
+              [ Redis Exporter ]                 [ Postgres Exporter ]
+              • Port: localhost:9121             • Port: localhost:9187
+                        │                                   │
+                        └─────────────────┬─────────────────┘
+                                          │
+                                          ▼
+                                [ Prometheus Server ] ◀── [ cAdvisor: 8085 ]
+                                • Scrape Interval: 5s
+                                • Port: localhost:9090
+                                          │
+                                          ▼
+                                [ Grafana Dashboards ]
+                                • Auto-provisioned Datasources & Dashboards
+                                • Port: localhost:3002 (Anonymous Admin)
 ```
 
 ---
 
-## 💻 Local Development (Docker Compose with Hot Reload)
+## 💻 Local Development (Docker Compose with Hot Reload & Observability)
 
-Docker Compose is pre-configured with **volume mounts and file polling** for instant code updates without rebuilding containers.
+Docker Compose is pre-configured with **volume mounts, file polling, and fullstack observability** for instant feedback without manual rebuilds.
 
 ### 1. Configure environment (optional):
 ```bash
@@ -97,8 +112,14 @@ docker compose up -d
 |---|---|---|---|
 | **Frontend (Vite HMR)** | `3000` | `3000` | [http://localhost:3000](http://localhost:3000) |
 | **Backend API (Nest Watch)** | `3001` | `3001` | [http://localhost:3001](http://localhost:3001) |
+| **Backend Metrics** | `3001` | `3001` | [http://localhost:3001/metrics](http://localhost:3001/metrics) |
+| **Grafana Dashboard** | `3002` | `3000` | [http://localhost:3002](http://localhost:3002) (Auto-login) |
+| **Prometheus TSDB** | `9090` | `9090` | [http://localhost:9090](http://localhost:9090) |
 | **PostgreSQL 16** | `5433` | `5432` | `localhost:5433` (user: `postgres`, db: `docker_training`) |
+| **Postgres Exporter** | `9187` | `9187` | [http://localhost:9187/metrics](http://localhost:9187/metrics) |
 | **Redis 7** | `6380` | `6379` | `localhost:6380` (`redis-cli -p 6380`) |
+| **Redis Exporter** | `9121` | `9121` | [http://localhost:9121/metrics](http://localhost:9121/metrics) |
+| **cAdvisor (Containers)** | `8085` | `8080` | [http://localhost:8085](http://localhost:8085) |
 
 ### 4. Hot Reload in action:
 - Modify [frontend/src/App.jsx](frontend/src/App.jsx) &rarr; Vite immediately hot-updates the browser via WebSocket.
@@ -115,6 +136,28 @@ docker compose exec postgres psql -U postgres -d docker_training
 # View live container logs
 docker compose logs -f
 ```
+
+---
+
+## 📊 Fullstack Observability (Prometheus & Grafana)
+
+The project includes an enterprise-ready observability stack automatically provisioned upon startup:
+
+- **NestJS Custom Metrics (`/metrics`)**:
+  - `http_requests_total` (labeled by method, route, and status code).
+  - `http_request_duration_seconds` (latency percentiles: p50, p95, p99).
+  - `app_cache_hits_total` & `app_cache_misses_total` (cache hit ratio).
+  - `app_db_queries_total` & `app_db_query_duration_seconds` (DB query performance).
+  - Standard Node.js metrics (event loop lag, heap memory used/total, active handles).
+- **Postgres Exporter (`:9187`)**:
+  - Database connections, commits/rollbacks, tuple operations, and cache hit ratio.
+- **Redis Exporter (`:9121`)**:
+  - Redis memory usage, connected clients, commands processed per second.
+- **cAdvisor (`:8085`)**:
+  - Real-time container-level resource consumption (CPU %, RAM, Network I/O).
+- **Grafana (`http://localhost:3002`)**:
+  - Auto-login enabled (anonymous Admin role).
+  - Pre-loaded dashboard: `🐳 Docker Training - Fullstack Observability`.
 
 ---
 

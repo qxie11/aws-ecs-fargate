@@ -1,9 +1,20 @@
-import { Controller, Get, Post, Body, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Res } from '@nestjs/common';
+import { Response } from 'express';
 import { AppService } from './app.service';
+import { MetricsService } from './metrics.service';
 
 @Controller()
 export class AppController {
-  constructor(private readonly appService: AppService) {}
+  constructor(
+    private readonly appService: AppService,
+    private readonly metricsService: MetricsService,
+  ) {}
+
+  @Get('metrics')
+  async getMetrics(@Res() res: Response) {
+    res.setHeader('Content-Type', this.metricsService.getContentType());
+    res.send(await this.metricsService.getMetrics());
+  }
 
   @Get()
   async getRoot() {

@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { Pool } from 'pg';
 import Redis from 'ioredis';
+import { MetricsService } from './metrics.service';
 
 @Injectable()
 export class AppService implements OnModuleInit, OnModuleDestroy {
@@ -9,6 +10,8 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
   private redis: Redis | null = null;
   private dbConnected = false;
   private redisConnected = false;
+
+  constructor(private readonly metricsService: MetricsService) {}
 
   async onModuleInit() {
     // 1. Initialize PostgreSQL
@@ -166,6 +169,7 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
       try {
         const cached = await this.redis.get('cache:notes');
         if (cached) {
+          this.metricsService.cacheHitsTotal.inc({ cache: 'redis' });
           return {
             source: 'Redis (Cache HIT)',
             cacheHit: true,
@@ -178,6 +182,8 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    this.metricsService.cacheMissesTotal.inc({ cache: 'redis' });
+
     // Fallback or Cache Miss: Fetch from PostgreSQL
     if (!this.pool || !this.dbConnected) {
       return {
@@ -187,8 +193,12 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
       };
     }
 
+    const start = process.hrtime();
     try {
       const res = await this.pool.query('SELECT * FROM notes ORDER BY id ASC');
+      const diff = process.hrtime(start);
+      this.metricsService.dbQueryDurationSeconds.observe({ operation: 'SELECT', table: 'notes' }, diff[0] + diff[1] / 1e9);
+      this.metricsService.dbQueriesTotal.inc({ operation: 'SELECT', table: 'notes', status: 'success' });
       const items = res.rows;
 
       // Store in Redis with TTL 60 seconds
@@ -207,6 +217,7 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
         items,
       };
     } catch (err: any) {
+      this.metricsService.dbQueriesTotal.inc({ operation: 'SELECT', table: 'notes', status: 'error' });
       return {
         source: 'error',
         cacheHit: false,
@@ -226,21 +237,30 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
     }
 
     // 1. Insert to PostgreSQL
-    const res = await this.pool.query(
-      'INSERT INTO notes (title) VALUES ($1) RETURNING *',
-      [cleanTitle],
-    );
+    const start = process.hrtime();
+    try {
+      const res = await this.pool.query(
+        'INSERT INTO notes (title) VALUES ($1) RETURNING *',
+        [cleanTitle],
+      );
+      const diff = process.hrtime(start);
+      this.metricsService.dbQueryDurationSeconds.observe({ operation: 'INSERT', table: 'notes' }, diff[0] + diff[1] / 1e9);
+      this.metricsService.dbQueriesTotal.inc({ operation: 'INSERT', table: 'notes', status: 'success' });
 
-    // 2. Invalidate Redis cache so subsequent reads get fresh data
-    if (this.redis && this.redisConnected) {
-      try {
-        await this.redis.del('cache:notes');
-      } catch (err: any) {
-        console.warn('Failed to invalidate Redis cache:', err?.message);
+      // 2. Invalidate Redis cache so subsequent reads get fresh data
+      if (this.redis && this.redisConnected) {
+        try {
+          await this.redis.del('cache:notes');
+        } catch (err: any) {
+          console.warn('Failed to invalidate Redis cache:', err?.message);
+        }
       }
-    }
 
-    return res.rows[0];
+      return res.rows[0];
+    } catch (err: any) {
+      this.metricsService.dbQueriesTotal.inc({ operation: 'INSERT', table: 'notes', status: 'error' });
+      throw err;
+    }
   }
 
   async clearCache() {
@@ -251,3 +271,4 @@ export class AppService implements OnModuleInit, OnModuleDestroy {
     return { message: 'Redis is not connected' };
   }
 }
+

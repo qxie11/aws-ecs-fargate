@@ -17,6 +17,10 @@ export default defineConfig({
         target: 'http://backend:3001',
         changeOrigin: true,
       },
+      '/metrics': {
+        target: 'http://backend:3001',
+        changeOrigin: true,
+      },
     },
   },
 })

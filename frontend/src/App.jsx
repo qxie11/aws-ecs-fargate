@@ -85,6 +85,41 @@ function App() {
     }
   }
 
+  const [loadGenerating, setLoadGenerating] = useState(false)
+  const [loadStats, setLoadStats] = useState(null)
+
+  const handleGenerateLoad = async () => {
+    try {
+      setLoadGenerating(true)
+      setLoadStats(null)
+      const requests = []
+      for (let i = 0; i < 15; i++) {
+        requests.push(fetch('/api/items'))
+        requests.push(fetch('/api/status'))
+      }
+      for (let i = 0; i < 5; i++) {
+        requests.push(fetch('/api/items?skipCache=true'))
+      }
+      requests.push(fetch('/api/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: `Load Test Note #${Math.floor(Math.random() * 10000)}` })
+      }))
+
+      const start = performance.now()
+      const results = await Promise.all(requests)
+      const duration = Math.round(performance.now() - start)
+      const successful = results.filter(r => r.ok).length
+      setLoadStats({ total: requests.length, successful, durationMs: duration })
+      await fetchItems()
+      await fetchStatus()
+    } catch (err) {
+      console.error('Load generation error:', err)
+    } finally {
+      setLoadGenerating(false)
+    }
+  }
+
   const testEndpoint = async (path) => {
     try {
       setActiveEndpoint(path)
@@ -93,7 +128,8 @@ function App() {
       const res = await fetch(path)
       const duration = Math.round(performance.now() - startTime)
       setLatency(duration)
-      const data = await res.json()
+      const isJson = res.headers.get('content-type')?.includes('application/json')
+      const data = isJson ? await res.json() : await res.text()
       setEndpointData({ status: res.status, ok: res.ok, latencyMs: duration, data })
     } catch (err) {
       setEndpointData({ error: err.message })
@@ -389,6 +425,102 @@ function App() {
           </div>
         </section>
 
+        {/* Observability & Telemetry Hub */}
+        <section className="section-block">
+          <div className="section-title-row">
+            <div>
+              <h2>📊 Observability & Telemetry Hub</h2>
+              <p className="section-subtitle">
+                Real-time metrics scraping via Prometheus, auto-provisioned Grafana dashboards & container exporters
+              </p>
+            </div>
+            <button
+              className="btn-action btn-load-spike"
+              onClick={handleGenerateLoad}
+              disabled={loadGenerating}
+              title="Dispatches 35 concurrent requests across API, DB, and Cache"
+            >
+              {loadGenerating ? '⚡ Firing Traffic Spike...' : '⚡ Simulate Traffic Spike (35 Requests)'}
+            </button>
+          </div>
+
+          {loadStats && (
+            <div className="load-notification">
+              ✓ Successfully completed <strong>{loadStats.successful}/{loadStats.total}</strong> requests in <strong>{loadStats.durationMs}ms</strong>! Watch the RPS and latency spike in Grafana.
+            </div>
+          )}
+
+          <div className="monitoring-cards-grid">
+            <a
+              href="http://localhost:3002"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="monitoring-card card-grafana"
+            >
+              <div className="mon-card-header">
+                <span className="mon-icon">📈</span>
+                <span className="mon-badge badge-grafana">Port 3002</span>
+              </div>
+              <div className="mon-card-title">Grafana Dashboard</div>
+              <div className="mon-card-desc">
+                Pre-configured fullstack dashboard with RPS, P95 latency, Redis hit-ratio, Postgres transactions & cAdvisor telemetry.
+              </div>
+              <span className="mon-link-text">Open Dashboard &rarr;</span>
+            </a>
+
+            <a
+              href="http://localhost:9090"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="monitoring-card card-prometheus"
+            >
+              <div className="mon-card-header">
+                <span className="mon-icon">🔥</span>
+                <span className="mon-badge badge-prometheus">Port 9090</span>
+              </div>
+              <div className="mon-card-title">Prometheus Server</div>
+              <div className="mon-card-desc">
+                TSDB scraping NestJS (/metrics), postgres-exporter, redis-exporter, and cAdvisor every 5s with live query explorer.
+              </div>
+              <span className="mon-link-text">Open Prometheus Targets &rarr;</span>
+            </a>
+
+            <a
+              href="http://localhost:9187/metrics"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="monitoring-card card-postgres-exp"
+            >
+              <div className="mon-card-header">
+                <span className="mon-icon">🐘</span>
+                <span className="mon-badge badge-exporter">Port 9187</span>
+              </div>
+              <div className="mon-card-title">PostgreSQL Exporter</div>
+              <div className="mon-card-desc">
+                Live database connection pool metrics, lock analysis, deadlocks, transaction commits and tuple operations.
+              </div>
+              <span className="mon-link-text">View Raw Metrics &rarr;</span>
+            </a>
+
+            <a
+              href="http://localhost:9121/metrics"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="monitoring-card card-redis-exp"
+            >
+              <div className="mon-card-header">
+                <span className="mon-icon">🔴</span>
+                <span className="mon-badge badge-exporter">Port 9121</span>
+              </div>
+              <div className="mon-card-title">Redis Exporter</div>
+              <div className="mon-card-desc">
+                Real-time memory allocation, connected clients, key expiration, ops/sec, and command latency metrics.
+              </div>
+              <span className="mon-link-text">View Raw Metrics &rarr;</span>
+            </a>
+          </div>
+        </section>
+
         {/* Interactive API Playground */}
         <section className="section-block">
           <div className="terminal-card">
@@ -434,12 +566,20 @@ function App() {
               >
                 GET /api/hello
               </button>
+              <button
+                className={`tab-btn ${activeEndpoint === '/metrics' ? 'active' : ''}`}
+                onClick={() => testEndpoint('/metrics')}
+              >
+                GET /metrics (Prometheus)
+              </button>
             </div>
 
             <div className="terminal-body">
               <pre className="terminal-code">
                 {endpointLoading
                   ? '// Dispatching HTTP request through Docker internal network...'
+                  : typeof endpointData?.data === 'string'
+                  ? endpointData.data
                   : JSON.stringify(endpointData, null, 2)}
               </pre>
             </div>
