@@ -45,13 +45,13 @@ services:
     restart: unless-stopped
     environment:
       - PORT=${BACKEND_PORT:-3001}
-      - DB_HOST=postgres
-      - DB_PORT=5432
+      - DB_HOST=${DB_HOST:-postgres}
+      - DB_PORT=${DB_PORT:-5432}
       - DB_USER=${POSTGRES_USER:-postgres}
       - DB_PASSWORD=${POSTGRES_PASSWORD:-postgres_password}
       - DB_NAME=${POSTGRES_DB:-docker_training}
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
+      - REDIS_HOST=${REDIS_HOST:-redis}
+      - REDIS_PORT=${REDIS_PORT:-6379}
       - VIRTUAL_HOST=${BACKEND_VIRTUAL_HOST:-api.docker.localhost}
       - VIRTUAL_PORT=${BACKEND_PORT:-3001}
     ports:
@@ -97,7 +97,7 @@ services:
     container_name: docker_training_postgres_exporter
     restart: unless-stopped
     environment:
-      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres_password}@postgres:5432/${POSTGRES_DB:-docker_training}?sslmode=disable"
+      DATA_SOURCE_NAME: "postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres_password}@${DB_HOST:-postgres}:${DB_PORT:-5432}/${POSTGRES_DB:-docker_training}?sslmode=disable"
     ports:
       - "${POSTGRES_EXPORTER_PORT:-9187}:9187"
     depends_on:
@@ -111,7 +111,7 @@ services:
     container_name: docker_training_redis_exporter
     restart: unless-stopped
     environment:
-      - REDIS_ADDR=redis:6379
+      - REDIS_ADDR=${REDIS_HOST:-redis}:${REDIS_PORT:-6379}
     ports:
       - "${REDIS_EXPORTER_PORT:-9121}:9121"
     depends_on:
@@ -163,12 +163,12 @@ services:
     container_name: docker_training_grafana
     restart: unless-stopped
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
-      - GF_USERS_ALLOW_SIGN_UP=false
-      - GF_AUTH_ANONYMOUS_ENABLED=true
-      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
-      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/etc/grafana/dashboards/fullstack-observability.json
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=${GRAFANA_USERS_ALLOW_SIGN_UP:-false}
+      - GF_AUTH_ANONYMOUS_ENABLED=${GRAFANA_AUTH_ANONYMOUS_ENABLED:-true}
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=${GRAFANA_AUTH_ANONYMOUS_ORG_ROLE:-Admin}
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=${GRAFANA_HOME_DASHBOARD_PATH:-/etc/grafana/dashboards/fullstack-observability.json}
     volumes:
       - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
       - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
