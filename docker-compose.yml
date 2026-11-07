@@ -181,6 +181,24 @@ services:
     networks:
       - app-network
 
+  # ------------------------------------------------------------------------------
+  # Local AWS Cloud Emulator (LocalStack for ECS / ECR / S3 Terraform testing)
+  # ------------------------------------------------------------------------------
+  localstack:
+    image: localstack/localstack:3.8
+    container_name: docker_training_localstack
+    restart: unless-stopped
+    ports:
+      - "4566:4566"
+    environment:
+      - SERVICES=s3,dynamodb,ecr,ecs,ec2,iam,sts,elasticloadbalancing
+      - DOCKER_HOST=unix:///var/run/docker.sock
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock"
+      - localstack_data:/var/lib/localstack
+    networks:
+      - app-network
+
 volumes:
   postgres_data:
     driver: local
@@ -189,6 +207,8 @@ volumes:
   prometheus_data:
     driver: local
   grafana_data:
+    driver: local
+  localstack_data:
     driver: local
 
 networks:
