@@ -26,7 +26,7 @@ resource "aws_s3_bucket_public_access_block" "public_access" {
 # -----------------------------------------------------------------------------
 resource "aws_ecr_repository" "frontend_repo" {
   name                 = "${var.project_name}-frontend"
-  image_tag_mutability = "MUTABLE"
+  image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {
     scan_on_push = true
@@ -41,7 +41,7 @@ resource "aws_ecr_repository" "frontend_repo" {
 
 resource "aws_ecr_repository" "backend_repo" {
   name                 = "${var.project_name}-backend"
-  image_tag_mutability = "MUTABLE"
+  image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {
     scan_on_push = true
@@ -109,8 +109,9 @@ resource "aws_ecs_service" "frontend_service" {
   launch_type     = "FARGATE"
 
   network_configuration {
-    subnets          = [aws_subnet.sub1.id, aws_subnet.sub2.id]
-    assign_public_ip = true
+    subnets          = aws_subnet.private[*].id
+    security_groups  = [aws_security_group.ecs_tasks_sg.id]
+    assign_public_ip = false
   }
 }
 
@@ -185,7 +186,8 @@ resource "aws_ecs_service" "backend_service" {
   launch_type     = "FARGATE"
 
   network_configuration {
-    subnets          = [aws_subnet.sub1.id, aws_subnet.sub2.id]
-    assign_public_ip = true
+    subnets          = aws_subnet.private[*].id
+    security_groups  = [aws_security_group.ecs_tasks_sg.id]
+    assign_public_ip = false
   }
 }

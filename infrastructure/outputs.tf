@@ -27,3 +27,23 @@ output "ecs_cluster_arn" {
   description = "The ARN of the ECS cluster"
   value       = aws_ecs_cluster.app_cluster.arn
 }
+
+output "alb_dns_name" {
+  description = "DNS name of the Application Load Balancer"
+  value       = aws_lb.main.dns_name
+}
+
+output "vpc_id" {
+  description = "ID of the Multi-AZ VPC"
+  value       = aws_vpc.main.id
+}
+
+output "public_subnets" {
+  description = "Public subnet IDs"
+  value       = aws_subnet.public[*].id
+}
+
+output "private_subnets" {
+  description = "Private subnet IDs"
+  value       = aws_subnet.private[*].id
+}
